@@ -20,7 +20,7 @@ _DUMMY_ACTION = 0
 # Config-derived settings
 # =========================================================
 
-
+'''
 def env_id_from_config(config: dict) -> str:
     """
     Gym env id for config["games"][0].
@@ -30,6 +30,18 @@ def env_id_from_config(config: dict) -> str:
     ms_pacman -> ALE/MsPacman-v5.
     """
     game = config["games"][0]
+    camel = "".join(word.capitalize() for word in game.split("_"))
+
+    return f"ALE/{camel}-v5"
+'''
+
+
+def env_id_from_config(config: dict) -> str:
+    game = config["games"][0]
+
+    if game == "car_racing_dataset":
+        return "CarRacing-v3"
+
     camel = "".join(word.capitalize() for word in game.split("_"))
 
     return f"ALE/{camel}-v5"
@@ -501,15 +513,67 @@ class GymManager:
                 repeat_action_probability=repeat_prob,
             )
 
+        print("Gym environment:", env_name)
+
+        is_ale = env_name.startswith("ALE/")
+
+        if is_ale:
+            repeat_prob = float(config.get("gym_repeat_action_probability", 0.25))
+
+            print("Sticky-action probability:", repeat_prob)
+
+            env_kwargs = {
+                "full_action_space": True,
+                "repeat_action_probability": repeat_prob,
+            }
+        else:
+            env_kwargs = {
+                "continuous": False,
+            }
+
+        if record_video:
+            video_path = Path(video_folder)
+
+            video_path.mkdir(
+                parents=True,
+                exist_ok=True,
+            )
+
+            base_env = gym.make(
+                env_name,
+                render_mode="rgb_array",
+                **env_kwargs,
+            )
+
+            self.env = RecordVideo(
+                base_env,
+                video_folder=str(video_path),
+                episode_trigger=episode_trigger,
+                name_prefix="action-classifier",
+                disable_logger=True,
+            )
+
+        else:
+            self.env = gym.make(
+                env_name,
+                **env_kwargs,
+            )
+
         # =====================================================
         # Legal ALE actions
         # =====================================================
 
-        legal_action_ids = [
-            int(getattr(a, "value", a))
-            for a in self.env.unwrapped.ale.getMinimalActionSet()
-        ]
-
+        # legal_action_ids = [
+        #    int(getattr(a, "value", a))
+        #    for a in self.env.unwrapped.ale.getMinimalActionSet()
+        # ]
+        if is_ale:
+            legal_action_ids = [
+                int(getattr(a, "value", a))
+                for a in self.env.unwrapped.ale.getMinimalActionSet()
+            ]
+        else:
+            legal_action_ids = list(range(self.env.action_space.n))
         # =====================================================
         # Preprocessor
         # =====================================================

@@ -14,7 +14,6 @@ from dataset.pre_process import ComposePreprocessor, Resize, Stack, StackWithLab
 from dataset.torch_dataset import get_torch_dataloaders
 from dataset.utils import (
     compute_action_class_weights,
-    get_train_test_files,
     get_train_val_test_files,
 )
 from evaluate.encoder_check import check_encoder
@@ -23,17 +22,17 @@ from evaluate.utils import ALE_ACTION_NAMES
 from models.action_jepa_history import ActionNet as JEPAActionNet
 from models.action_net import ACPredictor, ActionNet
 from models.conv_jepa import ConvActionNet
-from models.networks import ConvNet, UNet
 from models.jepa import (
+    JEPAEncoder,
     Predictor,
     TransformerEncoder,
     TubeletEmbedding,
-    JEPAEncoder,
 )
-from trainers.gaze_predict import GazeTraining
-from trainers.jepa import JEPA
+from models.networks import ConvNet, UNet
 from trainers.action_classifier import ActionHistoryTraining
 from trainers.conv_jepa import ConvJEPA
+from trainers.gaze_predict import GazeTraining
+from trainers.jepa import JEPA
 from trainers.jepa_rollout import RolloutActionJEPA, load_encoder_weights
 from utils import InterleavedDataset, skip_run
 
@@ -133,11 +132,17 @@ with skip_run("skip", "gaze_prediction_conv_deconv") as check, check():
 
 
 with skip_run("skip", "train_cnn_classifier") as check, check():
-    cnn_config = {**config, "stack_length": 3, "epochs": 25}  # single frame, as in the Atari-HEAD paper
+    cnn_config = {
+        **config,
+        "stack_length": 3,
+        "epochs": 25,
+    }  # single frame, as in the Atari-HEAD paper
     game = cnn_config["games"]
     games_name = "_".join(game)
     num_actions = int(cnn_config["num_actions"])
-    preprocessor = ComposePreprocessor([Resize(cnn_config), StackWithLabels(cnn_config)])
+    preprocessor = ComposePreprocessor(
+        [Resize(cnn_config), StackWithLabels(cnn_config)]
+    )
     data_loaders = get_torch_dataloaders(game, cnn_config, preprocessor, use_val=True)
 
     train_files = [f for g in game for f in get_train_val_test_files(g, cnn_config)[0]]
@@ -147,13 +152,18 @@ with skip_run("skip", "train_cnn_classifier") as check, check():
         cnn_config.get("class_weight_max_ratio"),
         int(cnn_config["class_weight_min_count"]),
     )
-    in_channels = int(cnn_config["stack_length"]) * (1 if cnn_config.get("grey_scale", True) else 3)
+    in_channels = int(cnn_config["stack_length"]) * (
+        1 if cnn_config.get("grey_scale", True) else 3
+    )
     training_model = ActionHistoryTraining(
         cnn_config, ActionNet(num_actions, in_channels), data_loaders, class_weights
     )
 
     checkpoint_callback = ModelCheckpoint(
-        filename=f"{games_name}-cnn-best", monitor="val_balanced_accuracy", mode="max", save_top_k=1
+        filename=f"{games_name}-cnn-best",
+        monitor="val_balanced_accuracy",
+        mode="max",
+        save_top_k=1,
     )
     gpu = torch.cuda.is_available()
     trainer = pl.Trainer(
@@ -172,15 +182,24 @@ with skip_run("skip", "train_cnn_classifier") as check, check():
 
 with skip_run("skip", "evaluate_cnn_classifier") as check, check():
     # Same single-frame setup as train_cnn_classifier. Freeway has no FIRE, so no auto-FIRE.
-    cnn_config = {**config, "stack_length": 1, "gym_auto_fire": True, "gym_repeat_action_probability": 0.0}
-    cnn_config["action_classifier_checkpoint"] = "tb_logs/freeway/cnn_classifier/version_4/checkpoints/freeway-cnn-best.ckpt"
+    cnn_config = {
+        **config,
+        "stack_length": 1,
+        "gym_auto_fire": True,
+        "gym_repeat_action_probability": 0.0,
+    }
+    cnn_config["action_classifier_checkpoint"] = (
+        "tb_logs/freeway/cnn_classifier/version_4/checkpoints/freeway-cnn-best.ckpt"
+    )
 
     manager = GymManager(
         config=cnn_config,
         preprocessor_pipeline=ComposePreprocessor(
             [Resize(cnn_config), StackWithLabels(cnn_config)]
         ),
-        action_net=ActionNet(int(cnn_config["num_actions"]), in_channels=cnn_config['stack_length']),
+        action_net=ActionNet(
+            int(cnn_config["num_actions"]), in_channels=cnn_config["stack_length"]
+        ),
         record_video=bool(cnn_config["gym_record_video"]),
         video_folder=str(VIDEO_DIR / "cnn_classifier"),
         episode_trigger=lambda episode_id: episode_id == 0,
@@ -196,14 +215,23 @@ with skip_run("skip", "evaluate_cnn_classifier") as check, check():
 with skip_run("skip", "conv_jepa_pretraining") as check, check():
     # Action-conditioned conv JEPA: the encoder is the CNN trunk; given the latent and the next `horizon` actions, predict the latent of the frames `horizon` steps ahead.
     frames, horizon = int(config["conv_jepa_frames"]), int(config["conv_jepa_horizon"])
-    jepa_config = {**config, "stack_length": frames + horizon}  # context frames + frames to predict
+    jepa_config = {
+        **config,
+        "stack_length": frames + horizon,
+    }  # context frames + frames to predict
     game = config["games"]
     games_name = "_".join(game)
-    preprocessor = ComposePreprocessor([Resize(jepa_config), StackWithLabels(jepa_config)])
+    preprocessor = ComposePreprocessor(
+        [Resize(jepa_config), StackWithLabels(jepa_config)]
+    )
     data_loaders = get_torch_dataloaders(game, jepa_config, preprocessor)
 
     model = ConvJEPA(
-        jepa_config, dim=int(config["conv_jepa_dim"]), ctx=frames, horizon=horizon, num_actions=int(config["num_actions"])
+        jepa_config,
+        dim=int(config["conv_jepa_dim"]),
+        ctx=frames,
+        horizon=horizon,
+        num_actions=int(config["num_actions"]),
     )
     trainer = pl.Trainer(
         logger=TensorBoardLogger(LOG_DIR, name=f"{games_name}/conv_jepa"),
@@ -217,12 +245,20 @@ with skip_run("skip", "conv_jepa_pretraining") as check, check():
 
 with skip_run("skip", "train_conv_jepa_classifier") as check, check():
     # Same task, data, weights and metrics as the CNN control; the encoder is the pretrained conv JEPA.
-    config["conv_jepa_checkpoint"] = "tb_logs/freeway/conv_jepa/version_1/checkpoints/epoch=19-step=22120.ckpt"
-    cls_config = {**config, "epochs": 25, "stack_length": int(config["conv_jepa_frames"])}
+    config["conv_jepa_checkpoint"] = (
+        "tb_logs/car_racing_dataset/conv_jepa/version_0/checkpoints/epoch=19-step=1280.ckpt"
+    )
+    cls_config = {
+        **config,
+        "epochs": 25,
+        "stack_length": int(config["conv_jepa_frames"]),
+    }
     game = cls_config["games"]
     games_name = "_".join(game)
     num_actions = int(cls_config["num_actions"])
-    preprocessor = ComposePreprocessor([Resize(cls_config), StackWithLabels(cls_config)])
+    preprocessor = ComposePreprocessor(
+        [Resize(cls_config), StackWithLabels(cls_config)]
+    )
     data_loaders = get_torch_dataloaders(game, cls_config, preprocessor, use_val=True)
 
     train_files = [f for g in game for f in get_train_val_test_files(g, cls_config)[0]]
@@ -242,7 +278,10 @@ with skip_run("skip", "train_conv_jepa_classifier") as check, check():
     training_model = ActionHistoryTraining(cls_config, net, data_loaders, class_weights)
 
     checkpoint_callback = ModelCheckpoint(
-        filename=f"{games_name}-conv-jepa-best", monitor="val_balanced_accuracy", mode="max", save_top_k=1
+        filename=f"{games_name}-conv-jepa-best",
+        monitor="val_balanced_accuracy",
+        mode="max",
+        save_top_k=1,
     )
     trainer = pl.Trainer(
         logger=TensorBoardLogger(LOG_DIR, name=f"{games_name}/conv_jepa_classifier"),
@@ -258,10 +297,17 @@ with skip_run("skip", "train_conv_jepa_classifier") as check, check():
     print("Best checkpoint:", checkpoint_callback.best_model_path)
 
 
-with skip_run("run", "evaluate_conv_jepa_classifier") as check, check():
+with skip_run("skip", "evaluate_conv_jepa_classifier") as check, check():
     # Freeway: no FIRE, no sticky actions (same as evaluate_cnn_classifier).
-    eval_config = {**config, "gym_auto_fire": False, "gym_repeat_action_probability": 0.0, "stack_length": int(config["conv_jepa_frames"])}
-    eval_config["action_classifier_checkpoint"] = "tb_logs/freeway/conv_jepa_classifier/version_1/checkpoints/freeway-conv-jepa-best.ckpt"
+    eval_config = {
+        **config,
+        "gym_auto_fire": False,
+        "gym_repeat_action_probability": 0.0,
+        "stack_length": int(config["conv_jepa_frames"]),
+    }
+    eval_config["action_classifier_checkpoint"] = (
+        "tb_logs/car_racing_dataset/conv_jepa_classifier/version_0/checkpoints/car_racing_dataset-conv-jepa-best.ckpt"
+    )
 
     manager = GymManager(
         config=eval_config,
@@ -400,20 +446,31 @@ with skip_run("skip", "encoder_check") as check, check():
     preprocessor = ComposePreprocessor([Resize(ac_config), StackWithLabels(ac_config)])
     dataloaders = get_torch_dataloaders(config["games"][0], ac_config, preprocessor)
 
-    tubelet_embed = TubeletEmbedding(config, 1 if config.get("grey_scale", True) else 3, 768, config.get("size_x", 84))
-    net = JEPAEncoder(tubelet_embed, TransformerEncoder(768, depth=12, heads=12, mlp_dim=3072))
+    tubelet_embed = TubeletEmbedding(
+        config,
+        1 if config.get("grey_scale", True) else 3,
+        768,
+        config.get("size_x", 84),
+    )
+    net = JEPAEncoder(
+        tubelet_embed, TransformerEncoder(768, depth=12, heads=12, mlp_dim=3072)
+    )
 
-    config["jepa_checkpoint"] = 'tb_logs/multi_game/vjepa_world_model/version_0/checkpoints/epoch=11-step=13272.ckpt'
+    config["jepa_checkpoint"] = (
+        "tb_logs/multi_game/vjepa_world_model/version_0/checkpoints/epoch=11-step=13272.ckpt"
+    )
     load_encoder_weights(net, config["jepa_checkpoint"])
     check_encoder(net, dataloaders["test"], ac_config)
 
 
 with skip_run("skip", "train_action_classifier") as check, check():
     game = config["games"]
-    config['epochs'] = 20
+    config["epochs"] = 20
     games_name = "_".join(game)
     num_actions = int(config["num_actions"])
-    assert num_actions == len(ALE_ACTION_NAMES), "classifier uses the full ALE action space"
+    assert num_actions == len(ALE_ACTION_NAMES), (
+        "classifier uses the full ALE action space"
+    )
 
     preprocessor = ComposePreprocessor([Resize(config), StackWithLabels(config)])
     data_loaders = get_torch_dataloaders(game, config, preprocessor, use_val=True)
@@ -429,7 +486,9 @@ with skip_run("skip", "train_action_classifier") as check, check():
         print(a, ALE_ACTION_NAMES[a], f"{w:.3f}")
 
     freeze = bool(config["freeze_encoder"])
-    config["jepa_checkpoint"] = 'tb_logs/multi_game/vjepa_world_model/version_0/checkpoints/epoch=11-step=13272.ckpt'
+    config["jepa_checkpoint"] = (
+        "tb_logs/multi_game/vjepa_world_model/version_0/checkpoints/epoch=11-step=13272.ckpt"
+    )
     action_network = JEPAActionNet(
         num_actions=num_actions,
         config=config,
@@ -437,7 +496,9 @@ with skip_run("skip", "train_action_classifier") as check, check():
         freeze_tubelet=freeze,
         freeze_student=freeze,
     )
-    training_model = ActionHistoryTraining(config, action_network, data_loaders, class_weights)
+    training_model = ActionHistoryTraining(
+        config, action_network, data_loaders, class_weights
+    )
 
     checkpoint_callback = ModelCheckpoint(
         filename=f"{games_name}-action-jepa-best",
@@ -462,8 +523,14 @@ with skip_run("skip", "train_action_classifier") as check, check():
 
 
 with skip_run("skip", "evaluate_action_model") as check, check():
-    config["action_classifier_checkpoint"] = "tb_logs/breakout/action_jepa_classifier/version_2/checkpoints/breakout-action-jepa-best.ckpt"
-    runtime_config = {**config, "gym_auto_fire": False, "gym_repeat_action_probability": 0.0}  # Freeway: no FIRE, no sticky actions
+    config["action_classifier_checkpoint"] = (
+        "tb_logs/breakout/action_jepa_classifier/version_2/checkpoints/breakout-action-jepa-best.ckpt"
+    )
+    runtime_config = {
+        **config,
+        "gym_auto_fire": False,
+        "gym_repeat_action_probability": 0.0,
+    }  # Freeway: no FIRE, no sticky actions
 
     manager = GymManager(
         config=runtime_config,
@@ -561,7 +628,9 @@ with skip_run("skip", "jepa_rollout_with_validation") as check, check():
 with skip_run("skip", "action_classifier_in_gym_recording") as check, check():
     runtime_config = dict(config)
 
-    runtime_config["action_classifier_checkpoint"] = config["action_classifier_cnn_checkpoint"]
+    runtime_config["action_classifier_checkpoint"] = config[
+        "action_classifier_cnn_checkpoint"
+    ]
 
     manager = GymManager(
         config=runtime_config,
@@ -574,6 +643,178 @@ with skip_run("skip", "action_classifier_in_gym_recording") as check, check():
         action_net=ActionNet(num_actions=int(config["num_actions"])),
         record_video=bool(runtime_config["gym_record_video"]),
         video_folder=str(VIDEO_DIR / "action_classifier"),
+        episode_trigger=lambda episode_id: episode_id == 0,
+    )
+
+    evaluate_policy(
+        manager,
+        num_episodes=int(runtime_config.get("gym_eval_episodes", 10)),
+        max_steps=int(runtime_config.get("gym_max_steps", 10_000)),
+    )
+
+
+from models.patch_jepa_trainer import PatchJEPATrainer
+
+with skip_run("skip", "patch_jepa_pretraining") as check, check():
+    frames = int(config["conv_jepa_frames"])
+    horizon = int(config.get("patch_jepa_horizon", 1))
+
+    jepa_config = {
+        **config,
+        "conv_jepa_frames": frames,
+        "conv_jepa_horizon": horizon,
+        "stack_length": frames + horizon,
+    }
+
+    game = jepa_config["games"]
+    games_name = "_".join(game)
+
+    preprocessor = ComposePreprocessor(
+        [
+            Resize(jepa_config),
+            StackWithLabels(jepa_config),
+        ]
+    )
+
+    data_loaders = get_torch_dataloaders(
+        game,
+        jepa_config,
+        preprocessor,
+    )
+
+    model = PatchJEPATrainer(
+        config=jepa_config,
+        lr=3e-4,
+        ema=0.99,
+        reg_coeff=1.0,
+    )
+
+    trainer = pl.Trainer(
+        logger=TensorBoardLogger(
+            LOG_DIR,
+            name=f"{games_name}/patch_jepa_baseline",
+        ),
+        accelerator="gpu" if torch.cuda.is_available() else "cpu",
+        devices=1,
+        max_epochs=int(jepa_config["epochs"]),
+        log_every_n_steps=10,
+    )
+
+    trainer.fit(model, data_loaders["train"])
+
+from models.patch_action_net import PatchActionNet
+
+with skip_run("skip", "train_patch_jepa_classifier") as check, check():
+    cls_config = {
+        **config,
+        "epochs": 15,
+        "stack_length": int(config["conv_jepa_frames"]),
+        "patch_jepa_use_predictor": True,
+    }
+
+    game = cls_config["games"]
+    games_name = "_".join(game)
+    num_actions = int(cls_config["num_actions"])
+
+    preprocessor = ComposePreprocessor(
+        [
+            Resize(cls_config),
+            StackWithLabels(cls_config),
+        ]
+    )
+
+    data_loaders = get_torch_dataloaders(
+        game,
+        cls_config,
+        preprocessor,
+        use_val=True,
+    )
+
+    train_files = [f for g in game for f in get_train_val_test_files(g, cls_config)[0]]
+
+    class_weights = compute_action_class_weights(
+        train_files,
+        num_actions,
+        cls_config.get("class_weight_max_ratio"),
+        int(cls_config["class_weight_min_count"]),
+    )
+
+    net = PatchActionNet(
+        num_actions=num_actions,
+        jepa_checkpoint=cls_config["patch_jepa_checkpoint"],
+        freeze_encoder=bool(cls_config["freeze_encoder"]),
+        use_predictor=cls_config["patch_jepa_use_predictor"],
+    )
+
+    training_model = ActionHistoryTraining(
+        cls_config,
+        net,
+        data_loaders,
+        class_weights,
+    )
+
+    checkpoint_callback = ModelCheckpoint(
+        filename="tb_logs/car_racing_dataset/patch_jepa_baseline/version_0/checkpoints/epoch=19-step=1280.ckpt",
+        monitor="val_balanced_accuracy",
+        mode="max",
+        save_top_k=1,
+    )
+
+    trainer = pl.Trainer(
+        logger=TensorBoardLogger(
+            LOG_DIR,
+            name=f"{games_name}/patch_jepa_classifier",
+        ),
+        callbacks=[checkpoint_callback],
+        accelerator="gpu" if torch.cuda.is_available() else "cpu",
+        devices=1,
+        max_epochs=int(cls_config["epochs"]),
+        log_every_n_steps=10,
+        gradient_clip_val=float(cls_config["grad_clip"]),
+    )
+
+    trainer.fit(training_model)
+
+    trainer.test(
+        training_model,
+        dataloaders=data_loaders["test"],
+        ckpt_path="best",
+    )
+
+    config["patch_jepa_action_classifier_checkpoint"] = (
+        checkpoint_callback.best_model_path
+    )
+
+    print("Best checkpoint:", checkpoint_callback.best_model_path)
+
+
+with skip_run("run", "patch_action_classifier_in_gym_recording") as check, check():
+    runtime_config = {
+        **config,
+        "stack_length": int(config["conv_jepa_frames"]),
+        "patch_jepa_use_predictor": True,
+    }
+
+    runtime_config["action_classifier_checkpoint"] = runtime_config[
+        "patch_jepa_action_classifier_checkpoint"
+    ]
+
+    manager = GymManager(
+        config=runtime_config,
+        preprocessor_pipeline=ComposePreprocessor(
+            [
+                Resize(runtime_config),
+                StackWithLabels(runtime_config),
+            ]
+        ),
+        action_net=PatchActionNet(
+            num_actions=int(runtime_config["num_actions"]),
+            jepa_checkpoint=runtime_config["patch_jepa_checkpoint"],
+            freeze_encoder=bool(runtime_config["freeze_encoder"]),
+            use_predictor=runtime_config["patch_jepa_use_predictor"],
+        ),
+        record_video=bool(runtime_config["gym_record_video"]),
+        video_folder=str(VIDEO_DIR / "patch_jepa_classifier"),
         episode_trigger=lambda episode_id: episode_id == 0,
     )
 

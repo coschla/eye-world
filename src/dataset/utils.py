@@ -5,6 +5,7 @@ import pandas as pd
 import torch
 import webdataset as wds
 
+'''
 
 def get_game_meta_data(game: str, config: dict) -> pd.DataFrame:
     """
@@ -18,6 +19,36 @@ def get_game_meta_data(game: str, config: dict) -> pd.DataFrame:
         .apply(list)
         .reset_index()
     )
+    return game_meta_data
+'''
+
+
+def get_game_meta_data(game: str, config: dict) -> pd.DataFrame:
+    """
+    Returns DataFrame grouped by subject_id with a list of trial_ids
+    for the given game.
+    """
+    if game == "car_racing_dataset":
+        data_path = Path(config["processed_data_path"]) / game
+
+        meta_data = pd.DataFrame(
+            [
+                file.name.removesuffix(".tar.gz").split("_", 1)
+                for file in sorted(data_path.glob("*.tar.gz"))
+            ],
+            columns=["subject_id", "trial_id"],
+        )
+        meta_data["trial_id"] = meta_data["trial_id"].astype(int)
+
+    else:
+        meta_data_path = Path(config["meta_data_path"])
+        meta_data = pd.read_csv(meta_data_path)
+        meta_data = meta_data[meta_data["GameName"] == game]
+
+    game_meta_data = (
+        meta_data.groupby("subject_id")["trial_id"].apply(list).reset_index()
+    )
+
     return game_meta_data
 
 

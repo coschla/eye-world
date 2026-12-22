@@ -11,7 +11,8 @@ jepa_checkpoint: 'tb_logs/multi_game/vjepa_world_model/version_0/checkpoints/CHA
 # The classifier saves into its run folder under tb_logs; the gym eval loads this file.
 action_classifier_checkpoint: 'tb_logs/breakout/action_jepa_classifier/version_2/checkpoints/breakout-action-jepa-best.ckpt'
 action_classifier_cnn_checkpoint: 'checkpoints/action_classifier/ms_pacman-action-classifier-best-curent-test-v1.ckpt' # CNN gym recording
-
+patch_jepa_checkpoint : 'tb_logs/freeway/patch_jepa_baseline/version_0/checkpoints/epoch=19-step=22120.ckpt'
+patch_jepa_action_classifier_checkpoint: 'tb_logs/freeway/patch_jepa_classifier/version_0/checkpoints/tb_logs/car_racing_dataset/patch_jepa_baseline/version_0/checkpoints/epoch=19-step=1280.ckpt.ckpt'
 # ----------------------------------------------------------------- Data
 games: ['freeway']
 num_actions: 18 # full ALE action space, shared across all games
@@ -25,8 +26,8 @@ shuffle_buffer: 5000 # samples held in the shuffle buffer, per loader worker
 
 # Frames
 original_size: [210, 160]
-size_x: 84
-size_y: 84
+size_x: 120
+size_y: 120
 grey_scale: True # grayscale frames (1 channel each) everywhere: data, JEPA, classifier, gym
 stack_length: 4 # frames per sample. Keep 4 for pretraining; the rollout world model builds its own
 context_frames: &context_frames 4 # frames per JEPA window
@@ -44,8 +45,8 @@ data_writer:
   data_write_freq: 3
 
 # ----------------------------------------------------------------- JEPA
-patchx: 21
-patchy: 21
+patchx: 30
+patchy: 30
 tubelet_size: *context_frames # frames per tubelet
 epochs: 20 # shared by every training block
 
