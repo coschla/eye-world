@@ -82,7 +82,8 @@ class Stack:
         if self.config.get("eye_density", False):
             gaze_out = eye_gaze_to_density_image(img.shape, eye_gazes, self.config)
         else:
-            gaze_out = eye_gazes[-1]
+            gaze_out = eye_gazes
+            # gaze_out = eye_gazes[-1]
 
         return stacked, gaze_out
 

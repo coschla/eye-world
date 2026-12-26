@@ -128,7 +128,7 @@ def compute_action_class_weights(
 
 
 class OnlineFixationDetector:
-    def __init__(self, maxdist=25, mindur=5, missing=0.0):
+    def __init__(self, maxdist=25, mindur=1, missing=0.0):
         """
         Parameters
         ----------

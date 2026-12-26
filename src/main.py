@@ -681,6 +681,54 @@ with skip_run("skip", "patch_jepa_pretraining") as check, check():
         jepa_config,
         preprocessor,
     )
+    img, gaze, actions = next(iter(data_loaders["train"]))
+
+    print("Shape:", gaze.shape)
+    print("Dtype:", gaze.dtype)
+    print("Min:", gaze.min().item())
+    print("Max:", gaze.max().item())
+    print("Mean:", gaze.mean().item())
+    print("Nonzero values:", torch.count_nonzero(gaze).item())
+    print("Unique values:", gaze.unique()[:30])
+    valid_maps = gaze.amax(dim=(-2, -1)) > 0
+
+    print("Total gaze maps:", valid_maps.numel())
+    print("Valid gaze maps:", valid_maps.sum().item())
+    print("Empty gaze maps:", (~valid_maps).sum().item())
+    print("Valid percentage:", valid_maps.float().mean().item() * 100)
+    """train_files, _ = get_train_test_files(game[0], jepa_config)
+
+    raw_dataset = read_webdataset(train_files, jepa_config)
+    image, metadata, action = next(iter(raw_dataset))
+
+    print("Image size:", image.size)
+    print("Action:", action)
+    print("Raw JSON:")
+    pprint(metadata)
+
+    from dataset.eye_gaze_process import eye_gaze_to_density_image
+
+    resize = Resize(jepa_config)
+
+    img, eye_gaze, action = resize((image, metadata, action))
+
+    print("Original image size:", image.size)
+    print("Resized image shape:", img.shape)
+    print("Eye gaze:", eye_gaze)
+    print("Eye density enabled:", jepa_config.get("eye_density"))
+
+    density = eye_gaze_to_density_image(
+        img.shape,
+        eye_gaze,
+        jepa_config,
+    )
+
+    print("Density shape:", density.shape)
+    print("Density dtype:", density.dtype)
+    print("Density min:", density.min())
+    print("Density max:", density.max())
+    print("Density sum:", density.sum())
+    print("Density nonzero:", torch.count_nonzero(density))"""
 
     model = PatchJEPATrainer(
         config=jepa_config,
@@ -701,6 +749,7 @@ with skip_run("skip", "patch_jepa_pretraining") as check, check():
     )
 
     trainer.fit(model, data_loaders["train"])
+
 
 from models.patch_action_net import PatchActionNet
 
@@ -788,7 +837,7 @@ with skip_run("skip", "train_patch_jepa_classifier") as check, check():
     print("Best checkpoint:", checkpoint_callback.best_model_path)
 
 
-with skip_run("run", "patch_action_classifier_in_gym_recording") as check, check():
+with skip_run("skip", "patch_action_classifier_in_gym_recording") as check, check():
     runtime_config = {
         **config,
         "stack_length": int(config["conv_jepa_frames"]),

@@ -11,8 +11,8 @@ jepa_checkpoint: 'tb_logs/multi_game/vjepa_world_model/version_0/checkpoints/CHA
 # The classifier saves into its run folder under tb_logs; the gym eval loads this file.
 action_classifier_checkpoint: 'tb_logs/breakout/action_jepa_classifier/version_2/checkpoints/breakout-action-jepa-best.ckpt'
 action_classifier_cnn_checkpoint: 'checkpoints/action_classifier/ms_pacman-action-classifier-best-curent-test-v1.ckpt' # CNN gym recording
-patch_jepa_checkpoint : 'tb_logs/freeway/patch_jepa_baseline/version_0/checkpoints/epoch=19-step=22120.ckpt'
-patch_jepa_action_classifier_checkpoint: 'tb_logs/freeway/patch_jepa_classifier/version_0/checkpoints/tb_logs/car_racing_dataset/patch_jepa_baseline/version_0/checkpoints/epoch=19-step=1280.ckpt.ckpt'
+patch_jepa_checkpoint : 'tb_logs/freeway/patch_jepa_baseline/version_13/checkpoints/epoch=19-step=22120.ckpt'
+patch_jepa_action_classifier_checkpoint: 'tb_logs/freeway/patch_jepa_classifier/version_3/checkpoints/tb_logs/car_racing_dataset/patch_jepa_baseline/version_0/checkpoints/epoch=19-step=1280.ckpt.ckpt'
 # ----------------------------------------------------------------- Data
 games: ['freeway']
 num_actions: 18 # full ALE action space, shared across all games
@@ -35,7 +35,7 @@ context_frames: &context_frames 4 # frames per JEPA window
 # Gaze preprocessing
 sigma: 5
 eye_density: True
-use_fixations: True
+use_fixations: False
 maxdist: 25
 sampling_rate: 1000
 
@@ -78,3 +78,14 @@ gym_max_steps: 10000
 gym_record_video: true
 gym_repeat_action_probability: 0.25 # sticky actions: chance a step repeats the last action (gym v5 default)
 gym_auto_fire: true # press FIRE at episode start and after each life lost (Breakout needs it to launch the ball)
+
+
+# PatchJEPA configuration
+
+patch_jepa_horizon: 1
+conv_jepa_patch_size: 30
+
+# Gaze-weighted PatchJEPA
+
+patch_jepa_use_gaze: True
+patch_jepa_gaze_alpha: 0.5
